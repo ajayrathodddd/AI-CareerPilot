@@ -1,4 +1,5 @@
 
+
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -20,6 +21,10 @@ import {
   Trophy,
   Youtube,
 } from "lucide-react";
+
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://127.0.0.1:5000"
+).replace(/\/$/, "");
 
 const skillResources = {
   python: {
@@ -651,9 +656,7 @@ const quizData = {
 };
 
 const normalizeSkill = (skill) => {
-  const value = String(skill || "")
-    .toLowerCase()
-    .trim();
+  const value = String(skill || "").toLowerCase().trim();
 
   const aliases = {
     js: "javascript",
@@ -777,13 +780,9 @@ export default function LearningRoadmap({
   const [quizScore, setQuizScore] = useState(0);
   const [quizFinished, setQuizFinished] = useState(false);
 
-const user = JSON.parse(
-  localStorage.getItem("careerpilot_user") || "null"
-);
+  const token = localStorage.getItem("careerpilot_token");
 
-const userId = user?.id;
-
-const activeSkill = recommendedSkills[activeSkillIndex];
+  const activeSkill = recommendedSkills[activeSkillIndex];
   const skillData = getSkillData(activeSkill);
   const quiz = getQuiz(activeSkill);
   const currentQuestion = quiz[quizIndex];
@@ -803,59 +802,63 @@ const activeSkill = recommendedSkills[activeSkillIndex];
     setQuizScore(0);
     setQuizFinished(false);
   }, [activeSkill]);
+
+  // Load saved learning progress from the MERN backend.
   useEffect(() => {
-  const loadProgress = async () => {
-    if (!userId) {
-      return;
-    }
+    const loadProgress = async () => {
+      if (!token) return;
 
-    try {
-      const response = await fetch(
-        `https://ai-careerpilot-hmhp.onrender.com/api/v1/progress/${userId}`
-      );
+      try {
+        const response = await fetch(
+          `${API_URL}/api/v1/progress`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
 
-      if (!response.ok) {
-        return;
+        if (!response.ok) return;
+
+        const data = await response.json();
+        const savedProgress = data?.progress || [];
+
+        if (Array.isArray(savedProgress)) {
+          const progressMap = {};
+
+          savedProgress.forEach((item) => {
+            const skill = normalizeSkill(item.skill);
+            const lessonIndex =
+              item.lessonIndex ?? item.lesson_index;
+
+            if (item.lessonCompleted ?? item.lesson_completed) {
+              progressMap[`${skill}-${lessonIndex}`] = true;
+            }
+
+            if (item.practiceCompleted ?? item.practice_completed) {
+              progressMap[`${skill}-${lessonIndex}-practice`] = true;
+            }
+
+            if (item.quizPassed ?? item.quiz_passed) {
+              progressMap[`${skill}-${lessonIndex}-quiz`] = true;
+            }
+          });
+
+          setCompleted(progressMap);
+        }
+      } catch (error) {
+        console.error("Unable to load learning progress.", error);
       }
+    };
 
-      const data = await response.json();
-
-      const savedProgress = data?.progress || {};
-
-      if (Array.isArray(savedProgress)) {
-        const progressMap = {};
-
-        savedProgress.forEach((item) => {
-          const skill = normalizeSkill(item.skill);
-          const lessonIndex = item.lesson_index;
-
-          if (item.lesson_completed) {
-            progressMap[`${skill}-${lessonIndex}`] = true;
-          }
-
-          if (item.practice_completed) {
-            progressMap[`${skill}-${lessonIndex}-practice`] = true;
-          }
-
-          if (item.quiz_passed) {
-            progressMap[`${skill}-${lessonIndex}-quiz`] = true;
-          }
-        });
-
-        setCompleted(progressMap);
-      }
-    } catch (error) {
-      console.error("Unable to load learning progress.", error);
-    }
-  };
-
-  loadProgress();
-}, [userId]);
+    loadProgress();
+  }, [token]);
 
   useEffect(() => {
     setPracticeCode(skillData.practice?.starter || "");
   }, [skillData]);
 
+  // Run practice using the authenticated MERN API.
   const runPractice = async () => {
     const code = practiceCode.trim();
 
@@ -877,11 +880,12 @@ const activeSkill = recommendedSkills[activeSkillIndex];
 
     try {
       const response = await fetch(
-       "https://ai-careerpilot-hmhp.onrender.com/api/v1/practice/run",
+        `${API_URL}/api/v1/practice/run`,
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
             skill: activeSkill,
@@ -894,42 +898,43 @@ const activeSkill = recommendedSkills[activeSkillIndex];
 
       if (!response.ok) {
         throw new Error(
-          data?.detail || "Practice request failed."
+          data?.detail || data?.message || "Practice request failed."
         );
       }
 
       setPracticeResult(data);
       setPracticeCompleted(Boolean(data.success));
-if (data.success) {
-  setCompleted((previous) => ({
-    ...previous,
-    [`${lessonKey}-practice`]: true,
-  }));
 
-  if (userId) {
-    try {
-      await fetch(
-        "https://ai-careerpilot-hmhp.onrender.com/api/v1/progress/save",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            user_id: userId,
-            skill: activeSkill,
-            lesson_index: activeLesson,
-            lesson_completed: Boolean(completed[lessonKey]),
-            practice_completed: true,
-            quiz_passed: quizPassed,
-          }),
+      if (data.success) {
+        setCompleted((previous) => ({
+          ...previous,
+          [`${lessonKey}-practice`]: true,
+        }));
+
+        if (token) {
+          try {
+            await fetch(
+              `${API_URL}/api/v1/progress/save`,
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                  skill: activeSkill,
+                  lesson_index: activeLesson,
+                  lesson_completed: Boolean(completed[lessonKey]),
+                  practice_completed: true,
+                  quiz_passed: quizPassed,
+                }),
+              }
+            );
+          } catch (error) {
+            console.error("Unable to save practice progress.", error);
+          }
         }
-      );
-    } catch (error) {
-      console.error("Unable to save practice progress.", error);
-    }
-  }
-}
+      }
     } catch (error) {
       setPracticeResult({
         success: false,
@@ -970,10 +975,9 @@ if (data.success) {
     setSelectedAnswer(answer);
   };
 
+  // Save quiz completion to the MERN backend.
   const nextQuestion = async () => {
-    if (!selectedAnswer) {
-      return;
-    }
+    if (!selectedAnswer) return;
 
     const isCorrect = selectedAnswer === currentQuestion.answer;
     const newScore = quizScore + (isCorrect ? 1 : 0);
@@ -986,35 +990,39 @@ if (data.success) {
       setQuizPassed(passed);
 
       if (passed) {
-  setCompleted((previous) => ({
-    ...previous,
-    [`${lessonKey}-quiz`]: true,
-  }));
+        setCompleted((previous) => ({
+          ...previous,
+          [`${lessonKey}-quiz`]: true,
+        }));
 
-  if (userId) {
-    try {
-      await fetch(
-        "https://ai-careerpilot-hmhp.onrender.com/api/v1/progress/save",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            user_id: userId,
-            skill: activeSkill,
-            lesson_index: activeLesson,
-            lesson_completed: true,
-            practice_completed: true,
-            quiz_passed: true,
-          }),
+        if (token) {
+          try {
+            const response = await fetch(
+              `${API_URL}/api/v1/progress/save`,
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                  skill: activeSkill,
+                  lesson_index: activeLesson,
+                  lesson_completed: true,
+                  practice_completed: true,
+                  quiz_passed: true,
+                }),
+              }
+            );
+
+            if (!response.ok) {
+              console.error("Unable to save quiz progress.");
+            }
+          } catch (error) {
+            console.error("Unable to save quiz progress.", error);
+          }
         }
-      );
-    } catch (error) {
-      console.error("Unable to save quiz progress.", error);
-    }
-  }
-}
+      }
 
       return;
     }
@@ -1033,41 +1041,42 @@ if (data.success) {
     setSelectedAnswer("");
   };
 
+  // Save lesson completion to the MERN backend.
   const markLessonComplete = async () => {
-  setCompleted((previous) => ({
-    ...previous,
-    [lessonKey]: true,
-  }));
+    setCompleted((previous) => ({
+      ...previous,
+      [lessonKey]: true,
+    }));
 
-  if (!userId) {
-    return;
-  }
+    if (!token) return;
 
-  try {
-    await fetch(
-      
-       "https://ai-careerpilot-hmhp.onrender.com/api/v1/progress/save",
+    try {
+      const response = await fetch(
+        `${API_URL}/api/v1/progress/save`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            skill: activeSkill,
+            lesson_index: activeLesson,
+            lesson_completed: true,
+            practice_completed: practiceCompleted,
+            quiz_passed: quizPassed,
+          }),
+        }
+      );
 
-
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          user_id: userId,
-          skill: activeSkill,
-          lesson_index: activeLesson,
-          lesson_completed: true,
-          practice_completed: practiceCompleted,
-          quiz_passed: quizPassed,
-        }),
+      if (!response.ok) {
+        console.error("Unable to save lesson progress.");
       }
-    );
-  } catch (error) {
-    console.error("Unable to save lesson progress.", error);
-  }
-};
+    } catch (error) {
+      console.error("Unable to save lesson progress.", error);
+    }
+  };
+
   const nextLesson = () => {
     if (activeLesson < skillData.topics.length - 1) {
       setActiveLesson((previous) => previous + 1);
@@ -1771,4 +1780,3 @@ FROM users;`,
     </div>
   );
 }
-

@@ -7,7 +7,7 @@ from app.api.practice import router as practice_router
 from app.api.progress import router as progress_router
 from app.api.auth import router as auth_router
 from app.api.history import router as history_router
-
+from app.api.interview import router as interview_router
 
 app = FastAPI(
     title="AI CareerPilot API",
@@ -37,7 +37,7 @@ app.include_router(practice_router, prefix="/api/v1")
 app.include_router(progress_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(history_router, prefix="/api/v1")
-
+app.include_router(interview_router, prefix="/api/v1")
 
 @app.on_event("startup")
 async def startup_event():

@@ -1,7 +1,13 @@
+
+
 import { useState } from "react";
 import { LogIn, UserPlus, Briefcase } from "lucide-react";
 
-const API_URL = "https://ai-careerpilot-hmhp.onrender.com";
+// Local development uses Express on port 5000.
+// For deployment, configure VITE_API_URL in Vercel.
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://127.0.0.1:5000"
+).replace(/\/$/, "");
 
 function AuthPage({ onLogin }) {
   const [mode, setMode] = useState("login");
@@ -25,13 +31,10 @@ function AuthPage({ onLogin }) {
 
       const body =
         mode === "login"
-          ? {
-              email,
-              password,
-            }
+          ? { email: email.trim(), password }
           : {
-              username,
-              email,
+              username: username.trim(),
+              email: email.trim(),
               password,
             };
 
@@ -47,15 +50,17 @@ function AuthPage({ onLogin }) {
 
       if (!response.ok) {
         throw new Error(
-          data.detail || "Authentication failed."
+          data.detail ||
+            data.message ||
+            "Authentication failed. Please try again."
         );
       }
 
-      localStorage.setItem(
-        "careerpilot_token",
-        data.access_token
-      );
+      if (!data.access_token || !data.user) {
+        throw new Error("Invalid authentication response from server.");
+      }
 
+      localStorage.setItem("careerpilot_token", data.access_token);
       localStorage.setItem(
         "careerpilot_user",
         JSON.stringify(data.user)
@@ -63,7 +68,11 @@ function AuthPage({ onLogin }) {
 
       onLogin(data.user);
     } catch (err) {
-      setError(err.message);
+      setError(
+        err.message === "Failed to fetch"
+          ? "Cannot connect to CareerPilot server. Please check that the backend is running."
+          : err.message
+      );
     } finally {
       setLoading(false);
     }
@@ -135,9 +144,7 @@ function AuthPage({ onLogin }) {
                 <input
                   type="text"
                   value={username}
-                  onChange={(e) =>
-                    setUsername(e.target.value)
-                  }
+                  onChange={(e) => setUsername(e.target.value)}
                   placeholder="Enter username"
                   minLength={3}
                   required
@@ -154,9 +161,7 @@ function AuthPage({ onLogin }) {
               <input
                 type="email"
                 value={email}
-                onChange={(e) =>
-                  setEmail(e.target.value)
-                }
+                onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
                 required
                 className="w-full px-4 py-3 bg-slate-800 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -171,9 +176,7 @@ function AuthPage({ onLogin }) {
               <input
                 type="password"
                 value={password}
-                onChange={(e) =>
-                  setPassword(e.target.value)
-                }
+                onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter password"
                 minLength={6}
                 required

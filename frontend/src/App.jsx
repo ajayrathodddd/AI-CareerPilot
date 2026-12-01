@@ -36,6 +36,10 @@ import {
   YAxis,
 } from "recharts";
 
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://127.0.0.1:5000"
+).replace(/\/$/, "");
+
 const navigation = [
   { name: "Dashboard", icon: LayoutDashboard },
   { name: "Resume Analyzer", icon: FileText },
@@ -100,7 +104,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    fetch("https://ai-careerpilot-hmhp.onrender.com/health")
+    fetch(`${API_URL}/health`)
       .then((response) => {
         if (!response.ok) {
           throw new Error("Backend request failed");
@@ -116,47 +120,60 @@ function App() {
       });
   }, []);
 
-  const loadHistory = async () => {
-    if (!user) {
-      return;
-    }
+ const loadHistory = async () => {
+  if (!user) return;
 
-    setHistoryLoading(true);
-    setHistoryError("");
+  setHistoryLoading(true);
+  setHistoryError("");
 
-    try {
-      const userId = user.id || user._id || user.email;
+  try {
+    const token = localStorage.getItem("careerpilot_token");
 
-      const response = await fetch(
-       `https://ai-careerpilot-hmhp.onrender.com/api/v1/history?user_id=${encodeURIComponent(
-          userId
-        )}`
+    const response = await fetch(`${API_URL}/api/v1/history`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        typeof data.detail === "string"
+          ? data.detail
+          : "Could not load analysis history."
       );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          typeof data.detail === "string"
-            ? data.detail
-            : "Could not load analysis history."
-        );
-      }
-
-      setHistory(data.history || []);
-    } catch (error) {
-      console.error("History API error:", error);
-      setHistoryError(error.message || "Could not load analysis history.");
-    } finally {
-      setHistoryLoading(false);
     }
-  };
 
-  useEffect(() => {
-    if (user && active === "Analysis History") {
-      loadHistory();
-    }
-  }, [user, active]);
+    const normalizedHistory = (Array.isArray(data.history) ? data.history : [])
+      .map((item) => ({
+        ...item,
+        id: item.id ?? item._id,
+        analysis_type: item.analysis_type ?? item.analysisType,
+        match_percentage: item.match_percentage ?? item.matchPercentage,
+        created_at: item.created_at ?? item.createdAt,
+      }))
+      .sort((a, b) => {
+        const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
+        const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
+        return dateB - dateA;
+      });
+
+    setHistory(normalizedHistory);
+  } catch (error) {
+    console.error("History API error:", error);
+    setHistoryError(error.message || "Could not load analysis history.");
+  } finally {
+    setHistoryLoading(false);
+  }
+};
+
+ useEffect(() => {
+  if (user && (active === "Analysis History" || active === "Dashboard")) {
+    loadHistory();
+  }
+}, [user, active]);
 
   const handleLogin = (loggedInUser) => {
     setUser(loggedInUser);
@@ -265,24 +282,60 @@ function App() {
   }
 
   const renderDashboard = () => {
+    // History is sorted newest-first when loaded from the API.
+    const latestResumeHistory = history.find(
+      (item) => item.analysis_type === "resume"
+    );
+
+    const latestJobHistory = history.find(
+      (item) => item.analysis_type === "job_match"
+    );
+
     const score =
-      Number(resumeResult?.ats_analysis?.score) || 0;
-
-    const detectedSkills =
-      resumeResult?.skills_analysis?.skills || [];
-
-    const skills =
-      resumeResult?.skills_analysis?.total_skills ??
-      detectedSkills.length;
-
-    const filename =
-      resumeResult?.filename || "";
+      Number(
+        resumeResult?.ats_analysis?.score ??
+          latestResumeHistory?.score
+      ) || 0;
 
     const jobMatch =
-      Number(jobMatchResult?.match_score) || 0;
+      Number(
+        jobMatchResult?.match_score ??
+          jobMatchResult?.match_percentage ??
+          latestJobHistory?.match_percentage
+      ) || 0;
 
-    const missingSkills =
-      jobMatchResult?.missing_skills?.length || 0;
+    const filename =
+      resumeResult?.filename ||
+      latestResumeHistory?.title ||
+      "";
+
+    const detectedSkills = Array.isArray(
+      resumeResult?.skills_analysis?.skills
+    )
+      ? resumeResult.skills_analysis.skills
+      : Array.isArray(resumeResult?.skills_analysis?.detected_skills)
+        ? resumeResult.skills_analysis.detected_skills
+        : [];
+
+    const skills =
+      detectedSkills.length ||
+      Number(resumeResult?.skills_analysis?.total_skills) ||
+      "—";
+
+    const missingSkillsValue =
+      jobMatchResult?.missing_skills ??
+      jobMatchResult?.missingSkills;
+
+    const missingSkills = Array.isArray(missingSkillsValue)
+      ? missingSkillsValue.length
+      : missingSkillsValue !== undefined && missingSkillsValue !== null &&
+          Number.isFinite(Number(missingSkillsValue))
+        ? Number(missingSkillsValue)
+        : "—";
+
+    const hasResumeAnalysis = Boolean(resumeResult || latestResumeHistory);
+    const hasJobAnalysis = Boolean(jobMatchResult || latestJobHistory);
+    const recentAnalyses = history.slice(0, 4);
 
     return (
       <>
@@ -300,7 +353,7 @@ function App() {
           </p>
         </div>
 
-        {!resumeResult && (
+        {!hasResumeAnalysis && (
           <div className="mb-6">
             <ResumeUpload
               onUploadSuccess={handleResumeUploaded}
@@ -308,7 +361,7 @@ function App() {
           </div>
         )}
 
-        {resumeResult && (
+        {hasResumeAnalysis && (
           <div className="mb-6 rounded-2xl border border-emerald-100 bg-white p-6 shadow-sm">
             <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
               <div className="flex items-center gap-4">
@@ -326,7 +379,9 @@ function App() {
                   </p>
 
                   <p className="mt-1 text-xs text-emerald-600">
-                    {skills} skills detected
+                    {detectedSkills.length > 0
+                      ? `${skills} skills detected`
+                      : "Your resume analysis is saved"}
                   </p>
                 </div>
               </div>
@@ -348,7 +403,7 @@ function App() {
                 <FileText className="h-5 w-5 text-indigo-600" />
               </div>
 
-              {resumeResult && (
+              {hasResumeAnalysis && (
                 <span className="text-sm font-semibold text-emerald-600">
                   Analyzed
                 </span>
@@ -377,7 +432,7 @@ function App() {
               </div>
 
               <span className="text-sm font-semibold text-slate-400">
-                {jobMatchResult ? "Analyzed" : "Ready"}
+                {hasJobAnalysis ? "Analyzed" : "Ready"}
               </span>
             </div>
 
@@ -607,7 +662,9 @@ function App() {
                 })
               ) : (
                 <p className="text-sm text-slate-400">
-                  Upload your resume to detect skills.
+                  {hasResumeAnalysis
+                    ? "Detailed skills are not included in the saved history record."
+                    : "Upload your resume to detect skills."}
                 </p>
               )}
             </div>
@@ -629,49 +686,56 @@ function App() {
             </div>
 
             <div className="mt-5 space-y-3">
-              {resumeResult && (
-                <button
-                  onClick={() => setActive("Resume Analyzer")}
-                  className="flex w-full items-center justify-between rounded-xl bg-slate-50 p-4 text-left transition hover:bg-indigo-50"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-slate-800">
-                      Resume Analysis
-                    </p>
+              {recentAnalyses.length > 0 ? (
+                recentAnalyses.map((item, index) => {
+                  const isResume = item.analysis_type === "resume";
+                  const itemScore = isResume
+                    ? Number(item.score) || 0
+                    : Number(item.match_percentage) || 0;
+                  const itemTitle =
+                    item.title ||
+                    (isResume ? "Resume Analysis" : "Job Match Analysis");
+                  const itemDate = item.created_at
+                    ? new Date(item.created_at).toLocaleDateString("en-IN", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      })
+                    : "Saved analysis";
 
-                    <p className="mt-1 text-xs text-slate-500">
-                      {filename}
-                    </p>
-                  </div>
+                  return (
+                    <button
+                      key={item.id || `${item.analysis_type}-${index}`}
+                      onClick={() =>
+                        setActive(isResume ? "Resume Analyzer" : "Job Matcher")
+                      }
+                      className="flex w-full items-center justify-between gap-3 rounded-xl bg-slate-50 p-4 text-left transition hover:bg-indigo-50"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-800">
+                          {itemTitle}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {isResume ? "Resume Analysis" : "Job Match Analysis"} · {itemDate}
+                        </p>
+                      </div>
 
-                  <span className="font-bold text-indigo-600">
-                    {score}/100
-                  </span>
-                </button>
-              )}
-
-              {jobMatchResult && (
-                <button
-                  onClick={() => setActive("Job Matcher")}
-                  className="flex w-full items-center justify-between rounded-xl bg-slate-50 p-4 text-left transition hover:bg-indigo-50"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-slate-800">
-                      Job Match Analysis
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-500">
-                      Latest job compatibility result
-                    </p>
-                  </div>
-
-                  <span className="font-bold text-cyan-600">
-                    {jobMatch}%
-                  </span>
-                </button>
-              )}
-
-              {!resumeResult && !jobMatchResult && (
+                      <span
+                        className={`shrink-0 font-bold ${
+                          isResume ? "text-indigo-600" : "text-cyan-600"
+                        }`}
+                      >
+                        {itemScore}
+                        {isResume ? "/100" : "%"}
+                      </span>
+                    </button>
+                  );
+                })
+              ) : historyLoading ? (
+                <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
+                  Loading your saved analyses...
+                </p>
+              ) : (
                 <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
                   No career analysis yet.
                 </p>
@@ -1506,7 +1570,7 @@ function App() {
                   </p>
 
                   <p className="mt-2 font-bold text-slate-900">
-                    {resumeResult
+                    {resumeResult || history.some((item) => item.analysis_type === "resume")
                       ? "Analyzed"
                       : "Not uploaded"}
                   </p>
@@ -1514,14 +1578,14 @@ function App() {
 
                 <div
                   className={`rounded-xl p-3 ${
-                    resumeResult
+                    resumeResult || history.some((item) => item.analysis_type === "resume")
                       ? "bg-emerald-50"
                       : "bg-slate-100"
                   }`}
                 >
                   <FileText
                     className={`h-5 w-5 ${
-                      resumeResult
+                      resumeResult || history.some((item) => item.analysis_type === "resume")
                         ? "text-emerald-600"
                         : "text-slate-500"
                     }`}
@@ -1538,7 +1602,7 @@ function App() {
                   </p>
 
                   <p className="mt-2 font-bold text-slate-900">
-                    {jobMatchResult
+                    {jobMatchResult || history.some((item) => item.analysis_type === "job_match")
                       ? "Analyzed"
                       : "Not analyzed"}
                   </p>
@@ -1546,14 +1610,14 @@ function App() {
 
                 <div
                   className={`rounded-xl p-3 ${
-                    jobMatchResult
+                    jobMatchResult || history.some((item) => item.analysis_type === "job_match")
                       ? "bg-cyan-50"
                       : "bg-slate-100"
                   }`}
                 >
                   <Target
                     className={`h-5 w-5 ${
-                      jobMatchResult
+                      jobMatchResult || history.some((item) => item.analysis_type === "job_match")
                         ? "text-cyan-600"
                         : "text-slate-500"
                     }`}
@@ -1860,15 +1924,15 @@ function App() {
       return renderDashboard();
     }
 
-    if (active === "Resume Analyzer") {
-      return (
-        <ResumeUpload
-          showUpload={false}
-          onUploadSuccess={handleResumeUploaded}
-          resumeResult={resumeResult}
-        />
-      );
-    }
+   if (active === "Resume Analyzer") {
+  return (
+    <ResumeUpload
+      showUpload={!resumeResult}
+      onUploadSuccess={handleResumeUploaded}
+      resumeResult={resumeResult}
+    />
+  );
+}
 
     if (active === "Job Matcher") {
       return (

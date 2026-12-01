@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import {
   Target,
@@ -10,6 +11,10 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
+
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://127.0.0.1:5000"
+).replace(/\/$/, "");
 
 export default function JobMatcher({
   resumeResult,
@@ -42,7 +47,6 @@ export default function JobMatcher({
 
   const removeJob = (id) => {
     if (jobs.length === 1) return;
-
     setJobs((prev) => prev.filter((job) => job.id !== id));
   };
 
@@ -50,11 +54,7 @@ export default function JobMatcher({
     setJobs((prev) =>
       prev.map((job) =>
         job.id === id
-          ? {
-              ...job,
-              [field]: value,
-              error: "",
-            }
+          ? { ...job, [field]: value, error: "" }
           : job
       )
     );
@@ -73,10 +73,17 @@ export default function JobMatcher({
     }
 
     if (!currentJob?.description.trim()) {
+      updateJob(jobId, "error", "Please enter a job description.");
+      return;
+    }
+
+    const token = localStorage.getItem("careerpilot_token");
+
+    if (!token) {
       updateJob(
         jobId,
         "error",
-        "Please enter a job description."
+        "Your session has expired. Please log in again."
       );
       return;
     }
@@ -84,100 +91,96 @@ export default function JobMatcher({
     setJobs((prev) =>
       prev.map((job) =>
         job.id === jobId
-          ? {
-              ...job,
-              loading: true,
-              error: "",
-              result: null,
-            }
+          ? { ...job, loading: true, error: "", result: null }
           : job
       )
     );
 
     try {
-      const params = new URLSearchParams({
-        resume_id: resumeResult.resume_id,
-        job_description: currentJob.description,
+      // Send job matching request to the MERN backend.
+      const response = await fetch(`${API_URL}/api/v1/job/match`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          resume_id: resumeResult.resume_id,
+          job_description: currentJob.description,
+          job_title: currentJob.title || "Job Opportunity",
+          company: "",
+        }),
       });
-
-      const response = await fetch(
-        `https://ai-careerpilot-hmhp.onrender.com/api/v1/job/match?${params.toString()}`,
-        {
-          method: "POST",
-        }
-      );
 
       const data = await response.json();
 
       if (!response.ok) {
         throw new Error(
-          data.detail || "Job matching failed."
+          data.detail || data.message || "Job matching failed."
         );
       }
 
-      // Get the actual job match result
-      const matchResult = data.match_result;
+      if (!data.match_result) {
+        throw new Error("The server returned an invalid job match result.");
+      }
 
-      // Save job match to Analysis History
+      // Normalize Express response for the existing frontend UI.
+      const rawResult = data.match_result;
+
+      const matchResult = {
+        ...rawResult,
+        match_score:
+          rawResult.match_score ?? rawResult.match_percentage ?? 0,
+        match_percentage:
+          rawResult.match_percentage ?? rawResult.match_score ?? 0,
+        matched_skills: rawResult.matched_skills || [],
+        missing_skills: rawResult.missing_skills || [],
+        resume_skill_count:
+          rawResult.resume_skill_count ??
+          rawResult.total_resume_skills ??
+          0,
+        job_skill_count:
+          rawResult.job_skill_count ??
+          rawResult.total_job_skills ??
+          0,
+      };
+
+      // Save the result to the authenticated user's history.
       try {
-        const user = JSON.parse(
-          localStorage.getItem("careerpilot_user")
+        const historyResponse = await fetch(
+          `${API_URL}/api/v1/history`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              analysis_type: "job_match",
+              title: currentJob.title || "Job Opportunity",
+              score: null,
+              match_percentage: matchResult.match_percentage,
+              resume_id: resumeResult.resume_id,
+              job_match_id: data.match_id,
+              summary: `Job match score: ${matchResult.match_percentage}%`,
+            }),
+          }
         );
 
-        if (user?.id) {
-          const historyResponse = await fetch(
-            "https://ai-careerpilot-hmhp.onrender.com/api/v1/history",
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                user_id: user.id,
-                analysis_type: "job_match",
-                title:
-                  currentJob.title ||
-                  "Job Opportunity",
-                score: null,
-                match_percentage:
-                  matchResult.match_score,
-                resume_id:
-                  resumeResult.resume_id,
-                job_title:
-                  currentJob.title ||
-                  "Job Opportunity",
-                summary: `Job match score: ${matchResult.match_score}%`,
-              }),
-            }
+        if (!historyResponse.ok) {
+          const historyError = await historyResponse.json();
+          console.error(
+            "Failed to save job match history:",
+            historyError
           );
-
-          if (!historyResponse.ok) {
-            const historyError =
-              await historyResponse.json();
-
-            console.error(
-              "Failed to save job match history:",
-              historyError
-            );
-          } else {
-            console.log(
-              "Job match history saved successfully"
-            );
-          }
         } else {
-          console.warn(
-            "No logged-in user found. Job match history was not saved."
-          );
+          console.log("Job match history saved successfully.");
         }
       } catch (historyError) {
-        // Do not break the Job Matcher if history saving fails
-        console.error(
-          "Job match history error:",
-          historyError
-        );
+        // History failure should not cancel a successful job analysis.
+        console.error("Job match history error:", historyError);
       }
 
-      // Display the match result
       setJobs((prev) =>
         prev.map((job) =>
           job.id === jobId
@@ -202,8 +205,9 @@ export default function JobMatcher({
                 ...job,
                 loading: false,
                 error:
-                  err.message ||
-                  "Job matching failed.",
+                  err.message === "Failed to fetch"
+                    ? "Cannot connect to the MERN backend. Check that the server is running."
+                    : err.message || "Job matching failed.",
               }
             : job
         )
@@ -221,8 +225,7 @@ export default function JobMatcher({
         </h2>
 
         <p className="mt-2 text-slate-500">
-          Upload a resume from the Dashboard before
-          matching it with a job.
+          Upload a resume from the Dashboard before matching it with a job.
         </p>
       </div>
     );
@@ -240,8 +243,7 @@ export default function JobMatcher({
         </div>
 
         <p className="mt-1 text-slate-500">
-          Compare your resume against multiple job
-          opportunities.
+          Compare your resume against multiple job opportunities.
         </p>
       </div>
 
@@ -255,9 +257,7 @@ export default function JobMatcher({
             </p>
 
             <p className="text-sm text-slate-500">
-              {resumeResult.skills_analysis?.total_skills ||
-                0}{" "}
-              skills detected
+              {resumeResult.skills_analysis?.total_skills || 0} skills detected
             </p>
           </div>
         </div>
@@ -292,11 +292,7 @@ export default function JobMatcher({
             type="text"
             value={job.title}
             onChange={(e) =>
-              updateJob(
-                job.id,
-                "title",
-                e.target.value
-              )
+              updateJob(job.id, "title", e.target.value)
             }
             placeholder="e.g. Full Stack Developer"
             className="mb-5 w-full rounded-xl border border-slate-300 p-4 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
@@ -309,11 +305,7 @@ export default function JobMatcher({
           <textarea
             value={job.description}
             onChange={(e) =>
-              updateJob(
-                job.id,
-                "description",
-                e.target.value
-              )
+              updateJob(job.id, "description", e.target.value)
             }
             placeholder="Paste the job description here..."
             rows={10}
@@ -368,19 +360,16 @@ export default function JobMatcher({
                     Matched Skills
                   </h2>
 
-                  {job.result.matched_skills?.length >
-                  0 ? (
+                  {job.result.matched_skills?.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
-                      {job.result.matched_skills.map(
-                        (skill) => (
-                          <span
-                            key={skill}
-                            className="rounded-full bg-green-50 px-3 py-2 text-sm font-medium text-green-700"
-                          >
-                            {skill}
-                          </span>
-                        )
-                      )}
+                      {job.result.matched_skills.map((skill) => (
+                        <span
+                          key={skill}
+                          className="rounded-full bg-green-50 px-3 py-2 text-sm font-medium text-green-700"
+                        >
+                          {skill}
+                        </span>
+                      ))}
                     </div>
                   ) : (
                     <p className="text-sm text-slate-500">
@@ -395,19 +384,16 @@ export default function JobMatcher({
                     Missing Skills
                   </h2>
 
-                  {job.result.missing_skills?.length >
-                  0 ? (
+                  {job.result.missing_skills?.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
-                      {job.result.missing_skills.map(
-                        (skill) => (
-                          <span
-                            key={skill}
-                            className="rounded-full bg-red-50 px-3 py-2 text-sm font-medium text-red-700"
-                          >
-                            {skill}
-                          </span>
-                        )
-                      )}
+                      {job.result.missing_skills.map((skill) => (
+                        <span
+                          key={skill}
+                          className="rounded-full bg-red-50 px-3 py-2 text-sm font-medium text-red-700"
+                        >
+                          {skill}
+                        </span>
+                      ))}
                     </div>
                   ) : (
                     <p className="text-sm text-slate-500">
@@ -419,9 +405,7 @@ export default function JobMatcher({
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                  <p className="text-sm text-slate-500">
-                    Your Skills
-                  </p>
+                  <p className="text-sm text-slate-500">Your Skills</p>
 
                   <p className="mt-2 text-2xl font-bold text-slate-900">
                     {job.result.resume_skill_count}

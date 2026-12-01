@@ -1,3 +1,4 @@
+
 import { useRef, useState } from "react";
 import {
   Upload,
@@ -11,6 +12,10 @@ import {
   LayoutList,
 } from "lucide-react";
 
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://127.0.0.1:5000"
+).replace(/\/$/, "");
+
 function ResumeUpload({
   showUpload = true,
   onUploadSuccess,
@@ -23,13 +28,8 @@ function ResumeUpload({
   const [error, setError] = useState("");
 
   const getDisplayText = (value) => {
-    if (typeof value === "string") {
-      return value;
-    }
-
-    if (typeof value === "number") {
-      return String(value);
-    }
+    if (typeof value === "string") return value;
+    if (typeof value === "number") return String(value);
 
     if (value && typeof value === "object") {
       return (
@@ -46,15 +46,36 @@ function ResumeUpload({
     return "";
   };
 
+  const getErrorMessage = (data, fallback) => {
+    if (Array.isArray(data?.detail)) {
+      return data.detail
+        .map((item) => getDisplayText(item))
+        .filter(Boolean)
+        .join(", ") || fallback;
+    }
+
+    if (typeof data?.detail === "string") {
+      return data.detail;
+    }
+
+    if (data?.detail) {
+      return getDisplayText(data.detail) || fallback;
+    }
+
+    if (typeof data?.message === "string") {
+      return data.message;
+    }
+
+    return fallback;
+  };
+
   const handleFileChange = (event) => {
     const file = event.target.files?.[0];
 
     setError("");
     setSelectedFile(null);
 
-    if (!file) {
-      return;
-    }
+    if (!file) return;
 
     if (file.type !== "application/pdf") {
       setError("Only PDF resume files are supported.");
@@ -69,73 +90,30 @@ function ResumeUpload({
     setSelectedFile(file);
   };
 
-  const saveResumeHistory = async (data) => {
-    const savedUser = localStorage.getItem("careerpilot_user");
-
-    if (!savedUser) {
-      throw new Error("User session not found.");
-    }
-
-    const loggedInUser = JSON.parse(savedUser);
-
-    const userId =
-      loggedInUser.id ||
-      loggedInUser._id ||
-      loggedInUser.email;
-
-    if (!userId) {
-      throw new Error("User ID not found.");
-    }
-
+  const saveResumeHistory = async (data, token) => {
     const score = Number(data.ats_analysis?.score || 0);
 
-    const response = await fetch(
-     "https://ai-careerpilot-hmhp.onrender.com/api/v1/history",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          user_id: userId,
-          analysis_type: "resume",
-          title: data.filename || "Resume Analysis",
-          score: score,
-          resume_id: data.resume_id || null,
-          summary: `Resume ATS score: ${score}/100`,
-        }),
-      }
-    );
+    const response = await fetch(`${API_URL}/api/v1/history`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        analysis_type: "resume",
+        title: data.filename || "Resume Analysis",
+        score,
+        resume_id: data.resume_id,
+        summary: `Resume ATS score: ${score}/100`,
+      }),
+    });
 
     const historyData = await response.json();
 
     if (!response.ok) {
-      let errorMessage = "Could not save resume history.";
-
-      if (Array.isArray(historyData.detail)) {
-        errorMessage = historyData.detail
-          .map((item) => {
-            if (typeof item === "string") {
-              return item;
-            }
-
-            return (
-              item?.msg ||
-              item?.message ||
-              JSON.stringify(item)
-            );
-          })
-          .join(", ");
-      } else if (typeof historyData.detail === "string") {
-        errorMessage = historyData.detail;
-      } else if (historyData.detail) {
-        errorMessage =
-          historyData.detail?.msg ||
-          historyData.detail?.message ||
-          JSON.stringify(historyData.detail);
-      }
-
-      throw new Error(errorMessage);
+      throw new Error(
+        getErrorMessage(historyData, "Could not save resume history.")
+      );
     }
 
     return historyData;
@@ -147,6 +125,13 @@ function ResumeUpload({
       return;
     }
 
+    const token = localStorage.getItem("careerpilot_token");
+
+    if (!token) {
+      setError("Your session has expired. Please log in again.");
+      return;
+    }
+
     setUploading(true);
     setError("");
 
@@ -154,38 +139,32 @@ function ResumeUpload({
       const formData = new FormData();
       formData.append("file", selectedFile);
 
-      const response = await fetch(
-       "https://ai-careerpilot-hmhp.onrender.com/api/v1/resume/upload",
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
+      const response = await fetch(`${API_URL}/api/v1/resume/upload`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: formData,
+      });
 
       const data = await response.json();
 
       if (!response.ok) {
-        let errorMessage = "Resume upload failed.";
-
-        if (Array.isArray(data.detail)) {
-          errorMessage = data.detail
-            .map((item) => getDisplayText(item))
-            .filter(Boolean)
-            .join(", ");
-        } else if (typeof data.detail === "string") {
-          errorMessage = data.detail;
-        } else if (data.detail) {
-          errorMessage = getDisplayText(data.detail);
-        }
-
-        throw new Error(errorMessage);
+        throw new Error(
+          getErrorMessage(data, "Resume upload failed.")
+        );
       }
 
-      if (!data.success) {
-        throw new Error("Resume analysis failed.");
+      if (!data.success || !data.resume_id) {
+        throw new Error("Resume analysis failed or returned an invalid response.");
       }
 
-      await saveResumeHistory(data);
+      // Resume upload is successful. Save history separately.
+      try {
+        await saveResumeHistory(data, token);
+      } catch (historyError) {
+        console.error("Resume history save error:", historyError);
+      }
 
       setSelectedFile(null);
 
@@ -197,9 +176,12 @@ function ResumeUpload({
         onUploadSuccess(data);
       }
     } catch (uploadError) {
-      console.error("Resume upload/history error:", uploadError);
+      console.error("Resume upload error:", uploadError);
+
       setError(
-        uploadError.message || "Something went wrong."
+        uploadError.message === "Failed to fetch"
+          ? "Cannot connect to the MERN backend. Check that your server is running."
+          : uploadError.message || "Something went wrong."
       );
     } finally {
       setUploading(false);
@@ -218,7 +200,6 @@ function ResumeUpload({
             <h2 className="text-lg font-bold text-slate-900">
               Upload Resume PDF
             </h2>
-
             <p className="mt-1 text-sm text-slate-500">
               Upload your resume to calculate your real ATS score.
             </p>
@@ -272,10 +253,7 @@ function ResumeUpload({
         {error && (
           <div className="mt-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
             <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
-
-            <p className="text-sm font-medium text-red-700">
-              {error}
-            </p>
+            <p className="text-sm font-medium text-red-700">{error}</p>
           </div>
         )}
       </div>
@@ -308,15 +286,11 @@ function ResumeUpload({
   const skillsAnalysis = resumeResult.skills_analysis || {};
 
   const skills = Array.isArray(skillsAnalysis.skills)
-    ? skillsAnalysis.skills
-        .map((skill) => getDisplayText(skill))
-        .filter(Boolean)
+    ? skillsAnalysis.skills.map(getDisplayText).filter(Boolean)
     : [];
 
   const suggestions = Array.isArray(ats.suggestions)
-    ? ats.suggestions
-        .map((suggestion) => getDisplayText(suggestion))
-        .filter(Boolean)
+    ? ats.suggestions.map(getDisplayText).filter(Boolean)
     : [];
 
   const breakdownItems = [
@@ -355,14 +329,10 @@ function ResumeUpload({
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-sm font-medium text-slate-500">
-          Resume Analyzer
-        </p>
-
+        <p className="text-sm font-medium text-slate-500">Resume Analyzer</p>
         <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-900">
           Resume Analysis
         </h1>
-
         <p className="mt-2 text-slate-500">
           AI-powered ATS analysis of your uploaded resume.
         </p>
@@ -379,11 +349,9 @@ function ResumeUpload({
               <p className="text-sm font-medium text-slate-500">
                 Uploaded Resume
               </p>
-
               <h2 className="mt-1 break-all text-lg font-bold text-slate-900">
                 {resumeResult.filename || "Resume PDF"}
               </h2>
-
               <div className="mt-2 flex items-center gap-2 text-sm text-emerald-600">
                 <CheckCircle2 className="h-4 w-4" />
                 Analysis completed
@@ -395,7 +363,6 @@ function ResumeUpload({
             <span className="text-3xl font-bold text-indigo-600">
               {ats.score || 0}
             </span>
-
             <span className="text-xs font-medium text-slate-500">
               / 100 ATS
             </span>
@@ -409,12 +376,8 @@ function ResumeUpload({
             <div className="rounded-xl bg-indigo-50 p-3">
               <Target className="h-5 w-5 text-indigo-600" />
             </div>
-
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
-                ATS Score
-              </h2>
-
+              <h2 className="text-lg font-bold text-slate-900">ATS Score</h2>
               <p className="text-sm text-slate-500">
                 Resume compatibility score
               </p>
@@ -426,20 +389,14 @@ function ResumeUpload({
               <span className="text-5xl font-bold text-slate-900">
                 {ats.score || 0}
               </span>
-
-              <span className="mb-2 text-sm text-slate-400">
-                /100
-              </span>
+              <span className="mb-2 text-sm text-slate-400">/100</span>
             </div>
 
             <div className="mt-4 h-3 overflow-hidden rounded-full bg-slate-100">
               <div
                 className="h-full rounded-full bg-indigo-600 transition-all"
                 style={{
-                  width: `${Math.min(
-                    Math.max(Number(ats.score || 0), 0),
-                    100
-                  )}%`,
+                  width: `${Math.min(Math.max(Number(ats.score || 0), 0), 100)}%`,
                 }}
               />
             </div>
@@ -451,12 +408,10 @@ function ResumeUpload({
             <div className="rounded-xl bg-violet-50 p-3">
               <Sparkles className="h-5 w-5 text-violet-600" />
             </div>
-
             <div>
               <h2 className="text-lg font-bold text-slate-900">
                 Detected Skills
               </h2>
-
               <p className="text-sm text-slate-500">
                 {skills.length} skills detected
               </p>
@@ -484,10 +439,7 @@ function ResumeUpload({
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            Score Breakdown
-          </h2>
-
+          <h2 className="text-lg font-bold text-slate-900">Score Breakdown</h2>
           <p className="mt-1 text-sm text-slate-500">
             See how your resume performed in each ATS category.
           </p>
@@ -505,7 +457,6 @@ function ResumeUpload({
                     <div className="rounded-lg bg-slate-100 p-2">
                       <Icon className="h-4 w-4 text-slate-600" />
                     </div>
-
                     <span className="text-sm font-semibold text-slate-800">
                       {item.label}
                     </span>
@@ -520,10 +471,7 @@ function ResumeUpload({
                   <div
                     className="h-full rounded-full bg-indigo-600"
                     style={{
-                      width: `${Math.min(
-                        Math.max(percentage, 0),
-                        100
-                      )}%`,
+                      width: `${Math.min(Math.max(percentage, 0), 100)}%`,
                     }}
                   />
                 </div>
@@ -538,12 +486,10 @@ function ResumeUpload({
           <div className="rounded-xl bg-amber-50 p-3">
             <Sparkles className="h-5 w-5 text-amber-600" />
           </div>
-
           <div>
             <h2 className="text-lg font-bold text-slate-900">
               Improvement Suggestions
             </h2>
-
             <p className="text-sm text-slate-500">
               Recommendations to improve your ATS score.
             </p>
@@ -558,7 +504,6 @@ function ResumeUpload({
                 className="flex items-start gap-3 rounded-xl bg-slate-50 p-4"
               >
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600" />
-
                 <p className="text-sm leading-6 text-slate-700">
                   {suggestion}
                 </p>
