@@ -1,42 +1,57 @@
 # 🚀 AI CareerPilot
 
-> **AI-powered career development platform that helps job seekers analyze resumes, match jobs, identify skill gaps, build learning roadmaps, and practice interviews.**
+**AI-powered career development platform built with the MERN stack (MongoDB, Express.js, React.js, and Node.js).**
 
-AI CareerPilot is a real-world full-stack portfolio project designed to make career preparation more structured, personalized, and data-driven.
+AI CareerPilot helps job seekers analyze resumes, evaluate job compatibility, identify skill gaps, build learning roadmaps, and track career preparation progress.
+
+A full-stack portfolio project demonstrating modern web development, REST API integration, authentication, database management, and career-focused tools.
 
 ## ✨ Features
 
-- 📄 **AI Resume Analyzer** — Upload a resume and get an ATS-style score, extracted skills, strengths, and improvement suggestions.
-- 🎯 **Job Matcher** — Compare a resume with one or more job descriptions and identify matching and missing skills.
-- 🧠 **Skill Gap Analysis** — Understand which skills are missing for a target role.
-- 🗺️ **Learning Roadmap** — Get a structured learning path based on career goals and skill gaps.
-- 🎤 **Interview AI** — Practice interview questions and prepare for technical and behavioral interviews.
-- 📊 **Analysis History** — Track resume scores and job-match performance over time with visual charts.
-- 🔐 **Authentication** — User registration, login, protected career data, and token-based authentication.
-- 🗃️ **MongoDB Integration** — Store users, resume analysis results, job matches, and history.
-- 🔎 **OCR Resume Processing** — Supports text extraction from scanned/image-based resumes using OCR.
+- 📄 **AI Resume Analyzer** — Upload PDF resumes, extract text, identify skills, calculate an ATS-style score, and receive improvement suggestions.
+- 🎯 **Job Matcher** — Compare resume skills against job descriptions and identify matching and missing skills.
+- 🧠 **Skill Gap Analysis** — Understand the skills required for a target job role.
+- 🗺️ **Learning Roadmap** — Track learning progress and work through skill-based lessons.
+- 💻 **Coding Practice** — Practice technical skills with structured coding exercises.
+- 📊 **Analysis History** — Save and review previous resume analyses and job-match results.
+- 🔐 **Authentication** — User registration, login, password hashing, JWT authentication, and protected API routes.
+- 🗃️ **MongoDB Integration** — Store user accounts, resumes, job matches, learning progress, and analysis history.
+- 📑 **PDF Processing** — Extract text from uploaded PDF resumes for analysis.
 
-## 🏗️ Architecture
+## 🏗️ MERN Stack Architecture
 
 ```text
-┌──────────────────────────────┐
-│        React Frontend        │
-│   Vite + Tailwind CSS        │
-└──────────────┬───────────────┘
-               │ REST API
-               ▼
-┌──────────────────────────────┐
-│       FastAPI Backend        │
-│ Python + Pydantic + Auth     │
-└──────────────┬───────────────┘
-               │
-       ┌───────┴────────┐
-       ▼                ▼
-┌──────────────┐  ┌──────────────┐
-│   MongoDB    │  │ AI / NLP /   │
-│  Application │  │ Resume Tools │
-│     Data     │  │  + OCR       │
-└──────────────┘  └──────────────┘
+              ┌──────────────────────────┐
+              │      React Frontend      │
+              │     Vite + Tailwind      │
+              └────────────┬─────────────┘
+                           │
+                       REST API
+                           │
+                           ▼
+              ┌──────────────────────────┐
+              │     Node.js Backend      │
+              │      Express.js          │
+              │                          │
+              │  Authentication         │
+              │  Resume Analysis         │
+              │  Job Matching            │
+              │  Learning Progress       │
+              │  Coding Practice         │
+              │  Analysis History        │
+              └────────────┬─────────────┘
+                           │
+                           ▼
+              ┌──────────────────────────┐
+              │        MongoDB           │
+              │       Mongoose           │
+              │                          │
+              │  Users                   │
+              │  Resumes                 │
+              │  Job Matches             │
+              │  Learning Progress       │
+              │  Analysis History        │
+              └──────────────────────────┘
 ```
 
 ## 🛠️ Technology Stack
@@ -44,46 +59,74 @@ AI CareerPilot is a real-world full-stack portfolio project designed to make car
 ### Frontend
 - React
 - Vite
+- JavaScript
 - Tailwind CSS
 - React Router
 - Recharts
 - Lucide React
+- Axios / Fetch API
 
 ### Backend
-- Python
-- FastAPI
-- Pydantic
-- JWT authentication
-- REST APIs
+- Node.js
+- Express.js
+- REST API
+- Mongoose
+- JSON Web Tokens (JWT)
+- bcryptjs
+- Multer
+- pdf-parse
 
-### Database & AI
+### Database
+- MongoDB Atlas
 - MongoDB
-- NLP / skill extraction
-- scikit-learn
-- LLM-ready architecture
-- OCR with Tesseract and Poppler
+- Mongoose ODM
+
+### Deployment
+- **Frontend:** Vercel
+- **Backend:** Render
+- **Database:** MongoDB Atlas
+- **Version Control:** Git and GitHub
 
 ## 📁 Project Structure
 
 ```text
 AI-CareerPilot/
+│
 ├── frontend/
+│   ├── public/
 │   ├── src/
 │   │   ├── components/
+│   │   ├── pages/
 │   │   └── ...
 │   ├── package.json
 │   └── ...
 │
-├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   ├── core/
-│   │   ├── services/
-│   │   └── main.py
-│   ├── requirements.txt
-│   └── ...
+├── server/
+│   ├── config/
+│   │   └── db.js
+│   │
+│   ├── controllers/
+│   │   ├── authController.js
+│   │   ├── resumeController.js
+│   │   ├── jobMatchController.js
+│   │   ├── historyController.js
+│   │   ├── progressController.js
+│   │   └── practiceController.js
+│   │
+│   ├── middleware/
+│   │   ├── authMiddleware.js
+│   │   └── uploadMiddleware.js
+│   │
+│   ├── models/
+│   ├── routes/
+│   ├── services/
+│   ├── uploads/
+│   ├── .env.example
+│   ├── package.json
+│   └── server.js
 │
-├── docker-compose.yml
+├── backend/                 # Previous FastAPI backend
+│
 ├── .gitignore
 └── README.md
 ```
@@ -94,82 +137,155 @@ AI-CareerPilot/
 
 ```bash
 git clone https://github.com/ajayrathodddd/AI-CareerPilot.git
+
 cd AI-CareerPilot
 ```
 
-### 2. Start the frontend
+### 2. Install frontend dependencies
 
 ```bash
 cd frontend
 npm install
+```
+
+Start the frontend:
+
+```bash
 npm run dev
 ```
 
-Open the local URL shown by Vite.
-
-### 3. Start the backend
-
-Open a new terminal:
-
-```powershell
-cd backend
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn app.main:app --reload
-```
-
-Backend API:
+Frontend runs at:
 
 ```text
-http://127.0.0.1:8000
+http://localhost:5173
 ```
 
-Swagger API documentation:
+### 3. Configure the MERN backend
 
-```text
-http://127.0.0.1:8000/docs
+Open another terminal:
+
+```bash
+cd AI-CareerPilot/server
 ```
 
-## 🔐 Environment Variables
+Install dependencies:
 
-Create a `.env` file for local configuration such as MongoDB and AI API settings.
+```bash
+npm install
+```
 
-Example:
+Create a `.env` file inside the `server` folder.
+
+Add the following configuration:
 
 ```env
-MONGODB_URL=your_mongodb_connection_string
-DATABASE_NAME=ai_careerpilot_new
-JWT_SECRET=your_secret_key
+PORT=5000
+NODE_ENV=development
+
+MONGODB_URI=your_mongodb_connection_string
+MONGODB_DATABASE=careerpilot
+
+JWT_SECRET=your_long_random_secret
+
+CLIENT_URL=http://localhost:5173
+GEMINI_API_KEY=
 ```
 
-> ⚠️ Never commit real API keys, passwords, tokens, or database credentials to GitHub.
+Replace the MongoDB URI and JWT secret with your own values.
 
-## 🎯 Portfolio Highlights
+### 4. Start the Express backend
 
-This project demonstrates practical experience with:
+```bash
+npm start
+```
 
-- Full-stack application development
-- React component architecture
-- REST API development with FastAPI
-- MongoDB data modeling and integration
-- Authentication and authorization
-- Resume parsing and OCR
-- NLP-based skill extraction
-- Job-to-resume matching
-- Data visualization
-- AI-assisted career workflows
-- Frontend ↔ backend debugging and API integration
+Backend runs at:
+
+```text
+http://localhost:5000
+```
+
+Health check:
+
+```text
+http://localhost:5000/health
+```
+
+Expected response:
+
+```json
+{
+  "success": true,
+  "message": "AI CareerPilot MERN API is running"
+}
+```
+
+## 🌐 Live Deployment
+
+| Component | Platform | URL |
+|---|---|---|
+| Frontend | Vercel | https://ai-careerpilot-ochre.vercel.app |
+| MERN Backend | Render | https://ai-careerpilot-mern-api.onrender.com |
+| Database | MongoDB Atlas | Cloud Database |
+
+### Production Environment Variables
+
+Configure the following environment variables in Render:
+
+```env
+NODE_ENV=production
+MONGODB_URI=your_mongodb_atlas_connection_string
+MONGODB_DATABASE=careerpilot
+JWT_SECRET=your_long_random_secret
+CLIENT_URL=https://ai-careerpilot-ochre.vercel.app
+```
+
+Configure this variable in Vercel:
+
+```env
+VITE_API_URL=https://ai-careerpilot-mern-api.onrender.com
+```
+
+Never commit actual environment variables or credentials to GitHub.
+
+## 🔐 Security
+
+- Password hashing with bcryptjs.
+- JWT-based authentication.
+- Protected backend routes.
+- User-specific database records.
+- Environment-based configuration.
+- File upload validation and size restrictions.
+- CORS configuration for frontend communication.
+
+## 🎯 What I Learned
+
+This project helped me gain practical experience with:
+
+- Building a complete MERN stack application.
+- Developing REST APIs using Node.js and Express.js.
+- Designing MongoDB schemas using Mongoose.
+- Implementing authentication and authorization.
+- Integrating React with an Express backend.
+- Uploading and processing PDF files.
+- Implementing resume analysis and job matching.
+- Managing user-specific learning progress and history.
+- Deploying frontend and backend applications separately.
+- Migrating a Python FastAPI backend to Node.js and Express.js.
 
 ## 📌 Project Status
 
-**Active portfolio project** — continuously improving with additional AI capabilities, deployment, testing, and production-focused enhancements.
+**Actively developed and deployed MERN stack portfolio project.**
+
+The application uses React, Node.js, Express.js, and MongoDB, with its frontend deployed on Vercel and its new MERN backend deployed on Render.
 
 ## 👨‍💻 Author
 
 **Ajay Rathod**
 
-GitHub: [@ajayrathodddd](https://github.com/ajayrathodddd)
+- GitHub: https://github.com/ajayrathodddd
+- LinkedIn: https://linkedin.com/in/ajay-rathod-b64467413/
+- Portfolio: https://ajay-rathod-portfolio-341e.vercel.app/
 
 ---
 
